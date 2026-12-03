@@ -1,5 +1,14 @@
 
 name: K90 Kernel Source Inspection
+      - name: Check K90 build configuration
+        run: |
+          cd xiaomi-kernel
+          echo "===== DIRECTORIES ====="
+          find . -maxdepth 2 -type d | head -40
+          echo "===== DEFCONFIG ====="
+          find . -type f -name '*defconfig' | head -30
+          echo "===== BUILD CONFIG ====="
+          find . -type f -name 'build.config*' | head -30
 
 on:
   workflow_dispatch:
