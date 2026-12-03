@@ -1,0 +1,37 @@
+
+name: K90 Kernel Source Inspection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git
+
+      - name: Clone Xiaomi K90 source
+        run: |
+          git clone --depth=1 \
+            --branch annibale-w-oss \
+            https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git \
+            xiaomi-kernel
+
+      - name: Inspect source
+        run: |
+          cd xiaomi-kernel
+          echo "===== K90 SOURCE ====="
+          git log -1 --oneline
+          echo "===== ROOT FILES ====="
+          ls -lah
+          echo "===== BUILD FILES ====="
+          find . -maxdepth 4 \
+            \( -name Makefile -o -name '*defconfig' \
+            -o -name 'build.config*' \) \
+            | head -100
