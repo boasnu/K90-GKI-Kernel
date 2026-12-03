@@ -1,46 +1,122 @@
 
-name: K90 Kernel Source Inspection
-      - name: Check K90 build configuration
-        run: |
-          cd xiaomi-kernel
-          echo "===== DIRECTORIES ====="
-          find . -maxdepth 2 -type d | head -40
-          echo "===== DEFCONFIG ====="
-          find . -type f -name '*defconfig' | head -30
-          echo "===== BUILD CONFIG ====="
-          find . -type f -name 'build.config*' | head -30
+name: REDMI K90 Google GKI Kernel
 
 on:
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Build mode"
+        required: true
+        type: choice
+        options:
+          - inspect
+          - build
+        default: inspect
 
 permissions:
   contents: read
 
 jobs:
-  inspect:
+  kernel:
     runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
     steps:
-      - name: Install tools
+      - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git
+          sudo apt-get install -y \
+            git curl wget python3 \
+            make gcc g++ bc bison flex \
+            libssl-dev libelf-dev \
+            build-essential zip unzip \
+            rsync cpio lz4 zstd
 
-      - name: Clone Xiaomi K90 source
+      - name: Checkout Xiaomi source
         run: |
           git clone --depth=1 \
             --branch annibale-w-oss \
             https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git \
             xiaomi-kernel
 
-      - name: Inspect source
+      - name: Inspect Xiaomi source
         run: |
           cd xiaomi-kernel
-          echo "===== K90 SOURCE ====="
+
+          echo "===== DEVICE ====="
+          echo "REDMI K90"
+          echo "CODENAME: annibale"
+
+          echo "===== COMMIT ====="
           git log -1 --oneline
-          echo "===== ROOT FILES ====="
-          ls -lah
-          echo "===== BUILD FILES ====="
-          find . -maxdepth 4 \
-            \( -name Makefile -o -name '*defconfig' \
-            -o -name 'build.config*' \) \
-            | head -100
+
+          echo "===== DIRECTORIES ====="
+          find . -maxdepth 2 -type d | head -100
+
+          echo "===== MAKEFILES ====="
+          find . -maxdepth 5 \
+            -name Makefile | head -50
+
+          echo "===== DEFCONFIG ====="
+          find . -type f \
+            -name '*defconfig' | head -100
+
+          echo "===== BUILD CONFIG ====="
+          find . -type f \
+            -name 'build.config*' | head -100
+
+      - name: Inspect Google ACK
+        run: |
+          git clone --depth=1 \
+            --branch android15-6.6 \
+            https://android.googlesource.com/kernel/common \
+            google-ack
+
+          cd google-ack
+
+          echo "===== GOOGLE ACK ====="
+          git log -1 --oneline
+
+          echo "===== ACK FILES ====="
+          ls -lah | head -50
+
+      - name: Verify build prerequisites
+        run: |
+          echo "===== TOOLCHAIN ====="
+          gcc --version
+          make --version
+
+          echo "===== DISK ====="
+          df -h
+
+          echo "===== MEMORY ====="
+          free -h
+
+      - name: Stop before unverified build
+        run: |
+          echo "K90 source inspection completed."
+          echo "Build mode: ${{ inputs.build_type }}"
+          echo "A matching KMI, defconfig, device tree,"
+          echo "vendor modules and build instructions"
+          echo "must be verified before kernel compilation."
+          if [ "${{ inputs.build_type }}" = "build" ]; then
+            echo "Build is not enabled until compatibility is verified."
+          fi
+          
+      - name: Package source inspection logs
+        if: always()
+        run: |
+          mkdir -p inspection
+          echo "K90 annibale source inspection" \
+            > inspection/README.txt
+          git -C xiaomi-kernel log -1 \
+            --oneline >> inspection/README.txt
+          git -C google-ack log -1 \
+            --oneline >> inspection/README.txt
+
+      - name: Upload inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: K90-GKI-Inspection
+          path: inspection/
