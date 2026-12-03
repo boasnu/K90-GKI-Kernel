@@ -1,23 +1,14 @@
 
-name: REDMI K90 Google GKI Kernel
+name: K90 GKI Full Build Preparation
 
 on:
   workflow_dispatch:
-    inputs:
-      build_type:
-        description: "Build mode"
-        required: true
-        type: choice
-        options:
-          - inspect
-          - build
-        default: inspect
 
 permissions:
   contents: read
 
 jobs:
-  kernel:
+  prepare:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
 
@@ -30,32 +21,32 @@ jobs:
             make gcc g++ bc bison flex \
             libssl-dev libelf-dev \
             build-essential zip unzip \
-            rsync cpio lz4 zstd
+            rsync cpio lz4 zstd \
+            pahole dwarves
 
-      - name: Checkout Xiaomi source
+      - name: Checkout K90 Xiaomi source
         run: |
           git clone --depth=1 \
             --branch annibale-w-oss \
             https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git \
             xiaomi-kernel
 
-      - name: Inspect Xiaomi source
+      - name: Checkout Google ACK
+        run: |
+          git clone --depth=1 \
+            --branch android15-6.6 \
+            https://android.googlesource.com/kernel/common \
+            google-ack
+
+      - name: Check Xiaomi source
         run: |
           cd xiaomi-kernel
 
-          echo "===== DEVICE ====="
-          echo "REDMI K90"
-          echo "CODENAME: annibale"
-
-          echo "===== COMMIT ====="
+          echo "===== XIAOMI COMMIT ====="
           git log -1 --oneline
 
-          echo "===== DIRECTORIES ====="
-          find . -maxdepth 2 -type d | head -100
-
-          echo "===== MAKEFILES ====="
-          find . -maxdepth 5 \
-            -name Makefile | head -50
+          echo "===== ROOT ====="
+          ls -lah
 
           echo "===== DEFCONFIG ====="
           find . -type f \
@@ -65,24 +56,39 @@ jobs:
           find . -type f \
             -name 'build.config*' | head -100
 
-      - name: Inspect Google ACK
-        run: |
-          git clone --depth=1 \
-            --branch android15-6.6 \
-            https://android.googlesource.com/kernel/common \
-            google-ack
+          echo "===== DEVICE TREE ====="
+          find . -type d \
+            -iname '*annibale*' | head -50
 
+      - name: Check Google ACK
+        run: |
           cd google-ack
 
-          echo "===== GOOGLE ACK ====="
+          echo "===== ACK COMMIT ====="
           git log -1 --oneline
 
-          echo "===== ACK FILES ====="
-          ls -lah | head -50
+          echo "===== KMI GENERATION ====="
+          grep -nE \
+            'KMI|BRANCH|VERSION' \
+            build.config.common || true
 
-      - name: Verify build prerequisites
+          echo "===== BUILD FILES ====="
+          find . -maxdepth 3 \
+            -name 'build.config*' | head -50
+
+          echo "===== KLEAF FILES ====="
+          find . -maxdepth 3 \
+            \( -name 'kleaf' -o -name 'BUILD.bazel' \) \
+            | head -50
+
+      - name: Check original kernel compatibility
         run: |
-          echo "===== TOOLCHAIN ====="
+          echo "===== ORIGINAL KERNEL ====="
+          echo "6.6.118-android15-8"
+          echo "Architecture: ARM64"
+          echo "Device: annibale"
+
+          echo "===== GOOGLE TOOLCHAIN ====="
           gcc --version
           make --version
 
@@ -92,31 +98,33 @@ jobs:
           echo "===== MEMORY ====="
           free -h
 
-      - name: Stop before unverified build
-        run: |
-          echo "K90 source inspection completed."
-          echo "Build mode: ${{ inputs.build_type }}"
-          echo "A matching KMI, defconfig, device tree,"
-          echo "vendor modules and build instructions"
-          echo "must be verified before kernel compilation."
-          if [ "${{ inputs.build_type }}" = "build" ]; then
-            echo "Build is not enabled until compatibility is verified."
-          fi
-          
-      - name: Package source inspection logs
+      - name: Generate inspection report
         if: always()
         run: |
-          mkdir -p inspection
-          echo "K90 annibale source inspection" \
-            > inspection/README.txt
-          git -C xiaomi-kernel log -1 \
-            --oneline >> inspection/README.txt
-          git -C google-ack log -1 \
-            --oneline >> inspection/README.txt
+          mkdir -p report
 
-      - name: Upload inspection
+          {
+            echo "REDMI K90 GKI REPORT"
+            echo "===================="
+            echo "Device: annibale"
+            echo "Architecture: ARM64"
+            echo "Original kernel: 6.6.118-android15-8"
+            echo ""
+            echo "Xiaomi source:"
+            git -C xiaomi-kernel log -1 --oneline
+            echo ""
+            echo "Google ACK:"
+            git -C google-ack log -1 --oneline
+            echo ""
+            echo "KMI:"
+            grep -nE 'KMI|BRANCH|VERSION' \
+              google-ack/build.config.common || true
+          } > report/K90-REPORT.txt
+
+      - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: K90-GKI-Inspection
-          path: inspection/
+          name: K90-GKI-Full-Report
+          path: report/
+
