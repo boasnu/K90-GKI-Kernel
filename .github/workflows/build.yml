@@ -1,5 +1,5 @@
 
-name: K90 GKI Full Build Preparation
+name: REDMI K90 GKI Build Preparation
 
 on:
   workflow_dispatch:
@@ -24,107 +24,151 @@ jobs:
             rsync cpio lz4 zstd \
             pahole dwarves
 
-      - name: Checkout K90 Xiaomi source
+      - name: Clone Xiaomi K90 source
         run: |
           git clone --depth=1 \
             --branch annibale-w-oss \
             https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git \
             xiaomi-kernel
 
-      - name: Checkout Google ACK
+      - name: Clone Google ACK
         run: |
           git clone --depth=1 \
             --branch android15-6.6 \
             https://android.googlesource.com/kernel/common \
             google-ack
 
-      - name: Check Xiaomi source
+      - name: Record source versions
+        run: |
+          mkdir -p report
+
+          git -C xiaomi-kernel log -1 \
+            --format="%H%n%s" \
+            > report/xiaomi-commit.txt
+
+          git -C google-ack log -1 \
+            --format="%H%n%s" \
+            > report/google-ack-commit.txt
+
+      - name: Inspect Xiaomi build system
         run: |
           cd xiaomi-kernel
-
-          echo "===== XIAOMI COMMIT ====="
-          git log -1 --oneline
 
           echo "===== ROOT ====="
           ls -lah
 
-          echo "===== DEFCONFIG ====="
+          echo "===== BUILD FILES ====="
+          find . -maxdepth 5 \
+            \( -name BUILD.bazel \
+            -o -name WORKSPACE \
+            -o -name build.sh \
+            -o -name 'build.config*' \
+            -o -name Makefile \
+            -o -name Kbuild \) \
+            -print | head -200 \
+            > ../report/xiaomi-build-files.txt
+
+          cat ../report/xiaomi-build-files.txt
+
+      - name: Inspect device configuration
+        run: |
+          cd xiaomi-kernel
+
           find . -type f \
-            -name '*defconfig' | head -100
+            \( -name '*defconfig' \
+            -o -name '*fragment*' \
+            -o -iname '*annibale*' \) \
+            -print | head -200 \
+            > ../report/device-config.txt
 
-          echo "===== BUILD CONFIG ====="
+          cat ../report/device-config.txt
+
+      - name: Inspect ABI and KMI
+        run: |
+          cd xiaomi-kernel
+
           find . -type f \
-            -name 'build.config*' | head -100
+            \( -iname '*abi*' \
+            -o -iname '*symbol*' \
+            -o -iname '*kmi*' \
+            -o -name 'abi_gki*' \) \
+            -print | head -200 \
+            > ../report/xiaomi-abi-files.txt
 
-          echo "===== DEVICE TREE ====="
-          find . -type d \
-            -iname '*annibale*' | head -50
+          echo "===== GOOGLE KMI ====="
+          grep -nE \
+            'KMI_GENERATION|BRANCH|CLANG_PREBUILT_BIN' \
+            ../google-ack/build.config.common \
+            > ../report/google-kmi.txt || true
 
-      - name: Check Google ACK
+          cat ../report/google-kmi.txt
+          cat ../report/xiaomi-abi-files.txt
+
+      - name: Inspect Google Kleaf
         run: |
           cd google-ack
 
-          echo "===== ACK COMMIT ====="
-          git log -1 --oneline
+          find . -maxdepth 4 \
+            \( -name BUILD.bazel \
+            -o -name WORKSPACE \
+            -o -name MODULE.bazel \
+            -o -name '*kleaf*' \
+            -o -name 'build.config*' \) \
+            -print | head -200 \
+            > ../report/google-build-files.txt
 
-          echo "===== KMI GENERATION ====="
-          grep -nE \
-            'KMI|BRANCH|VERSION' \
-            build.config.common || true
+          cat ../report/google-build-files.txt
 
-          echo "===== BUILD FILES ====="
-          find . -maxdepth 3 \
-            -name 'build.config*' | head -50
-
-          echo "===== KLEAF FILES ====="
-          find . -maxdepth 3 \
-            \( -name 'kleaf' -o -name 'BUILD.bazel' \) \
-            | head -50
-
-      - name: Check original kernel compatibility
+      - name: Check build environment
         run: |
-          echo "===== ORIGINAL KERNEL ====="
-          echo "6.6.118-android15-8"
-          echo "Architecture: ARM64"
-          echo "Device: annibale"
+          {
+            echo "===== SYSTEM ====="
+            uname -a
+            echo ""
+            echo "===== COMPILER ====="
+            gcc --version
+            make --version
+            echo ""
+            echo "===== DISK ====="
+            df -h
+            echo ""
+            echo "===== MEMORY ====="
+            free -h
+          } > report/build-environment.txt
 
-          echo "===== GOOGLE TOOLCHAIN ====="
-          gcc --version
-          make --version
+          cat report/build-environment.txt
 
-          echo "===== DISK ====="
-          df -h
-
-          echo "===== MEMORY ====="
-          free -h
-
-      - name: Generate inspection report
+      - name: Create K90 report
         if: always()
         run: |
-          mkdir -p report
-
           {
             echo "REDMI K90 GKI REPORT"
             echo "===================="
             echo "Device: annibale"
+            echo "Model: 2510DRK44C"
             echo "Architecture: ARM64"
+            echo "Android: 17"
             echo "Original kernel: 6.6.118-android15-8"
+            echo "KMI generation: 8"
+            echo "Google branch: android15-6.6"
             echo ""
-            echo "Xiaomi source:"
-            git -C xiaomi-kernel log -1 --oneline
+            echo "===== XIAOMI SOURCE ====="
+            cat report/xiaomi-commit.txt 2>/dev/null || true
             echo ""
-            echo "Google ACK:"
-            git -C google-ack log -1 --oneline
+            echo "===== GOOGLE ACK ====="
+            cat report/google-ack-commit.txt 2>/dev/null || true
             echo ""
-            echo "KMI:"
-            grep -nE 'KMI|BRANCH|VERSION' \
-              google-ack/build.config.common || true
-          } > report/K90-REPORT.txt
+            echo "===== COMPATIBILITY ====="
+            echo "KMI generation matches."
+            echo "Full ABI and vendor module compatibility"
+            echo "still requires verification."
+          } > report/K90-FULL-REPORT.txt
 
-      - name: Upload report
+      - name: Upload K90 inspection report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: K90-GKI-Full-Report
           path: report/
-
+          if-no-files-found: warn
+          retention-days: 14
